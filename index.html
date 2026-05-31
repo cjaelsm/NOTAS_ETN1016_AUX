@@ -188,10 +188,11 @@ function calcNotaAsist(clases) {
 }
 
 function calcNotaPractica(p1, p2, p3) {
-  const vals = [p1, p2, p3].filter(v => v).map(Number);
+  const vals = [p1, p2, p3].filter(v => v !== null && v !== undefined && v !== '').map(Number);
   if (!vals.length) return null;
-  const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length / 100 * 5 * 100) / 100;
-  return String(avg);
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const n = Math.round(avg * 5 * 100) / 100;
+  return n === Math.floor(n) ? String(Math.floor(n)) : String(n);
 }
 
 function parsearCSV(texto) {
@@ -286,8 +287,12 @@ function mostrar(ru, est) {
 
   ['p1','p2','p3'].forEach(p => {
     const el = document.getElementById('res-' + p);
-    if (!est[p]) { el.textContent = 'Pendiente'; el.className = 'practica-val pendiente'; }
-    else { el.textContent = est[p]; el.className = 'practica-val ' + colorNota(est[p], true); }
+    if (est[p] === null || est[p] === undefined || est[p] === '') {
+      el.textContent = 'Pendiente'; el.className = 'practica-val pendiente';
+    } else {
+      const pct = Math.round(parseFloat(est[p]) * 100);
+      el.textContent = pct + '%'; el.className = 'practica-val ' + colorNota(pct, true);
+    }
   });
 
   const grid = document.getElementById('res-grid');
