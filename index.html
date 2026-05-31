@@ -205,7 +205,7 @@ function parsearCSV(texto) {
     headers.forEach((h, idx) => row[h] = cols[idx] || '');
     const ru = (row['REGISTRO UNIVERSITARIO'] || row['RU'] || '').trim();
     if (!ru) continue;
-    const clases = Array.from({length: 11}, (_, j) => parseClase(row['Clase ' + (j + 1)]));
+    const clases = Array.from({length: 9}, (_, j) => parseClase(row['Clase ' + (j + 1)]));
     const p1 = row['P1'] || null;
     const p2 = row['P2'] || null;
     const p3 = row['P3'] || null;
