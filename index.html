@@ -76,7 +76,9 @@
     .divider{border:none;border-top:1px solid var(--border);margin:1.1rem 0}
     .stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:1.1rem}
     .stat-box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:.85rem .6rem;text-align:center}
+    .stat-box--final{grid-column:1/-1;padding:1.25rem .6rem;transition:border-color .3s,background .3s}
     .stat-label{font-size:.6rem;text-transform:uppercase;letter-spacing:.07em;color:var(--text2);font-family:'DM Mono',monospace;margin-bottom:.4rem;line-height:1.35;min-height:2.1em;display:flex;align-items:center;justify-content:center}
+    .stat-label--final{font-size:.72rem;letter-spacing:.12em;min-height:unset;margin-bottom:.6rem}
     .stat-value{font-size:1.45rem;font-weight:600;font-family:'DM Mono',monospace;line-height:1}
     .stat-sub{font-size:.62rem;color:var(--text2);margin-top:3px;font-family:'DM Mono',monospace}
     .c-green{color:var(--accent2)} .c-blue{color:var(--accent)} .c-warn{color:var(--warn)} .c-red{color:var(--danger)} .c-muted{color:var(--muted)}
@@ -127,6 +129,13 @@
     </div>
     <hr class="divider">
     <div class="stats-grid">
+      <!-- Nota final: ocupa todo el ancho -->
+      <div class="stat-box stat-box--final" id="box-nota-final">
+        <div class="stat-label stat-label--final" id="lbl-nota-final">Nota Final Auxiliatura</div>
+        <div class="stat-value" id="res-nota-final" style="font-size:2.4rem;line-height:1.1">—</div>
+        <div class="stat-sub" id="res-nota-final-sub">— / 15 pts</div>
+      </div>
+      <!-- Subnotas -->
       <div class="stat-box">
         <div class="stat-label">Nota<br>práctica</div>
         <div class="stat-value" id="res-nota-prac">—</div>
@@ -197,7 +206,8 @@ function calcNotaPractica(p1, p2, p3) {
 
 function parsearCSV(texto) {
   const lineas = texto.replace(/\r/g, '').trim().split('\n');
-  const headers = parseCSVRow(lineas[0]);
+  // trim en headers para capturar "NOTA FINAL " (con espacio al final)
+  const headers = parseCSVRow(lineas[0]).map(h => h.trim());
   const datos = {};
   for (let i = 1; i < lineas.length; i++) {
     if (!lineas[i].trim()) continue;
@@ -213,24 +223,33 @@ function parsearCSV(texto) {
     datos[ru] = {
       nombres: row['NOMBRES'], apPat: row['APELLIDO PATERNO'], apMat: row['APELLIDO MATERNO'],
       clases, notaAsist: calcNotaAsist(clases),
-      p1, p2, p3, notaPractica: calcNotaPractica(p1, p2, p3)
+      p1, p2, p3, notaPractica: calcNotaPractica(p1, p2, p3),
+      notaFinal: row['NOTA FINAL'] || ''
     };
   }
   return datos;
 }
 
-const PROXY_URL = 'https://api.allorigins.win/raw?url=';
+const PROXIES = [
+  u => 'https://corsproxy.io/?' + encodeURIComponent(u),
+  u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+];
 
 async function fetchCSV() {
+  const errores = [];
   try {
     const res = await fetch(CSV_URL);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) throw new Error('directo HTTP ' + res.status);
     return await res.text();
-  } catch (_) {
-    const res2 = await fetch(PROXY_URL + encodeURIComponent(CSV_URL));
-    if (!res2.ok) throw new Error('HTTP ' + res2.status);
-    return await res2.text();
+  } catch (e) { errores.push(e.message); }
+  for (const proxy of PROXIES) {
+    try {
+      const res = await fetch(proxy(CSV_URL));
+      if (!res.ok) throw new Error('proxy HTTP ' + res.status);
+      return await res.text();
+    } catch (e) { errores.push(e.message); }
   }
+  throw new Error(errores.join(' | '));
 }
 
 async function init() {
@@ -244,7 +263,7 @@ async function init() {
     document.getElementById('ru').focus();
   } catch (e) {
     estadoCarga.style.display = 'none';
-    errDiv.textContent = 'No se pudo cargar los datos. Verifica tu conexión e intenta recargar la página.';
+    errDiv.textContent = 'Error: ' + e.message;
     errDiv.style.display = 'block';
   }
 }
@@ -275,6 +294,31 @@ function mostrar(ru, est) {
   document.getElementById('res-nombre').textContent = est.nombres + ' ' + est.apPat + ' ' + est.apMat;
   document.getElementById('res-meta').innerHTML = 'R.U.: ' + ru;
   document.getElementById('res-avatar').textContent = (est.nombres[0] + est.apPat[0]).toUpperCase();
+
+  // Nota final destacada
+  const nfEl  = document.getElementById('res-nota-final');
+  const nfSub = document.getElementById('res-nota-final-sub');
+  const nfBox = document.getElementById('box-nota-final');
+  const nfLbl = document.getElementById('lbl-nota-final');
+  const nfVal = parseFloat(est.notaFinal);
+  if (!isNaN(nfVal) && est.notaFinal !== '') {
+    const pct = Math.min(Math.round(nfVal / 10 * 100), 100);
+    nfEl.textContent  = pct + '%';
+    nfSub.textContent = nfVal + ' / 15 pts';
+    const col = pct >= 70 ? 'var(--accent2)' : pct >= 50 ? 'var(--warn)' : 'var(--danger)';
+    const bg  = pct >= 70 ? 'rgba(125,211,168,0.08)' : pct >= 50 ? 'rgba(240,180,41,0.08)' : 'rgba(224,92,110,0.08)';
+    nfEl.style.color      = col;
+    nfLbl.style.color     = col;
+    nfBox.style.borderColor = col;
+    nfBox.style.background  = bg;
+  } else {
+    nfEl.textContent      = '—';
+    nfSub.textContent     = '— / 15 pts';
+    nfEl.style.color      = 'var(--muted)';
+    nfLbl.style.color     = 'var(--text2)';
+    nfBox.style.borderColor = 'var(--border)';
+    nfBox.style.background  = 'var(--bg)';
+  }
 
   const set = (id, val, max100) => {
     const el = document.getElementById(id);
