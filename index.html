@@ -88,8 +88,9 @@
     .practica-label{font-size:.68rem;text-transform:uppercase;letter-spacing:.1em;color:var(--text2);font-family:'DM Mono',monospace}
     .practica-val{font-size:1.1rem;font-weight:600;font-family:'DM Mono',monospace;color:var(--text);margin-top:4px}
     .practica-val.pendiente{color:var(--muted);font-size:.75rem;font-weight:400}
-    .clases-grid{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:1.1rem}
-    .clase-dot{width:34px;height:34px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'DM Mono',monospace;font-size:.68rem;font-weight:500;border:1px solid transparent}
+    /* 17 clases → 2 filas de 9 columnas (9 + 8) */
+    .clases-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:5px;margin-bottom:1.1rem}
+    .clase-dot{width:100%;aspect-ratio:1/1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'DM Mono',monospace;font-size:.68rem;font-weight:500;border:1px solid transparent}
     .presente{background:rgba(125,211,168,.13);border-color:rgba(125,211,168,.3);color:var(--accent2)}
     .ausente{background:rgba(224,92,110,.1);border-color:rgba(224,92,110,.25);color:var(--danger)}
     .sin-dato{background:var(--bg);border-color:var(--border);color:var(--muted)}
@@ -160,7 +161,7 @@
       <div class="practica-box"><div class="practica-label">P3</div><div class="practica-val" id="res-p3"></div></div>
     </div>
     <hr class="divider">
-    <div class="section-title">Asistencia por clase</div>
+    <div class="section-title">Asistencia por clase <span id="res-asist-count"></span></div>
     <div class="clases-grid" id="res-grid"></div>
     <div class="back-row">
       <button class="btn btn-ghost" onclick="volver()">← Volver</button>
@@ -170,6 +171,7 @@
 
 <script>
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ-So2lNAqXymattgnH5RyDjyTA3-cm5k--3rMXSAL4xEXoeQ6-xf3jQMCAGd0qWqLOdMQT6g32haZ-/pub?gid=598646431&single=true&output=csv';
+const TOTAL_CLASES = 17;
 let DATOS = null;
 
 function parseCSVRow(line) {
@@ -208,6 +210,26 @@ function parsearCSV(texto) {
   const lineas = texto.replace(/\r/g, '').trim().split('\n');
   // trim en headers para capturar "NOTA FINAL " (con espacio al final)
   const headers = parseCSVRow(lineas[0]).map(h => h.trim());
+
+  // Detecta automáticamente las columnas "Clase 1" … "Clase 17" (o las que haya)
+  const colsClase = headers
+    .map(h => { const m = h.match(/^clase\s*(\d+)$/i); return m ? { h, n: Number(m[1]) } : null; })
+    .filter(Boolean)
+    .sort((a, b) => a.n - b.n)
+    .map(c => c.h);
+  // Respaldo: si no se detectan, usa Clase 1 … Clase 17
+  const headersClase = colsClase.length
+    ? colsClase
+    : Array.from({length: TOTAL_CLASES}, (_, j) => 'Clase ' + (j + 1));
+
+  // Columnas ya calculadas en la hoja (si existen, se usan tal cual para que la web coincida con la hoja)
+  const hAsist = headers.find(h => /asistencia/i.test(h));
+  const hPrac  = headers.find(h => /^nota\s*pr[aá]ctica$/i.test(h));
+  const numHoja = v => {
+    const s = (v || '').replace(',', '.').trim();
+    return s !== '' && !isNaN(Number(s)) ? s : null;   // descarta vacíos y #DIV/0!
+  };
+
   const datos = {};
   for (let i = 1; i < lineas.length; i++) {
     if (!lineas[i].trim()) continue;
@@ -216,14 +238,16 @@ function parsearCSV(texto) {
     headers.forEach((h, idx) => row[h] = cols[idx] || '');
     const ru = (row['REGISTRO UNIVERSITARIO'] || row['RU'] || '').trim();
     if (!ru) continue;
-    const clases = Array.from({length: 9}, (_, j) => parseClase(row['Clase ' + (j + 1)]));
+    const clases = headersClase.map(h => parseClase(row[h]));
     const p1 = row['P1'] || null;
     const p2 = row['P2'] || null;
     const p3 = row['P3'] || null;
     datos[ru] = {
       nombres: row['NOMBRES'], apPat: row['APELLIDO PATERNO'], apMat: row['APELLIDO MATERNO'],
-      clases, notaAsist: calcNotaAsist(clases),
-      p1, p2, p3, notaPractica: calcNotaPractica(p1, p2, p3),
+      clases,
+      notaAsist: (hAsist && numHoja(row[hAsist])) ?? calcNotaAsist(clases),
+      p1, p2, p3,
+      notaPractica: (hPrac && numHoja(row[hPrac])) ?? calcNotaPractica(p1, p2, p3),
       notaFinal: row['NOTA FINAL'] || ''
     };
   }
@@ -338,6 +362,11 @@ function mostrar(ru, est) {
       el.textContent = pct + '%'; el.className = 'practica-val ' + colorNota(pct, true);
     }
   });
+
+  // Contador de asistencia (ej: 15/17)
+  const regis = est.clases.filter(c => c !== null).length;
+  const pres  = est.clases.filter(c => c === '1').length;
+  document.getElementById('res-asist-count').textContent = '· ' + pres + '/' + (regis || est.clases.length);
 
   const grid = document.getElementById('res-grid');
   grid.innerHTML = '';
